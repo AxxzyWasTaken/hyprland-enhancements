@@ -1,0 +1,74 @@
+diff --git i/include/aquamarine/backend/drm/Atomic.hpp w/include/aquamarine/backend/drm/Atomic.hpp
+index 735f95d..9d06dfa 100644
+--- i/include/aquamarine/backend/drm/Atomic.hpp
++++ w/include/aquamarine/backend/drm/Atomic.hpp
+@@ -44,7 +44,7 @@ namespace Aquamarine {
+         bool         addRaw(uint32_t id, uint32_t prop, uint64_t val) noexcept;
+         SAsyncResult submitAsync(int drmFD, uint32_t flags, uint64_t commitID) noexcept;
+         void         planeProps(Hyprutils::Memory::CSharedPointer<SDRMPlane> plane, Hyprutils::Memory::CSharedPointer<CDRMFB> fb, uint32_t crtc, Hyprutils::Math::Vector2D pos,
+-                                eOutputColorRange colorRange = AQ_OUTPUT_COLOR_RANGE_AUTO);
++                                eOutputColorRange colorRange = AQ_OUTPUT_COLOR_RANGE_AUTO, Hyprutils::Math::Vector2D crtcSize = {});
+         void         planePropsPos(Hyprutils::Memory::CSharedPointer<SDRMPlane> plane, Hyprutils::Math::Vector2D pos);
+ 
+         void         rollback(SDRMConnectorCommitData& data);
+diff --git i/src/backend/drm/impl/Atomic.cpp w/src/backend/drm/impl/Atomic.cpp
+index e47781b..b833b3c 100644
+--- i/src/backend/drm/impl/Atomic.cpp
++++ w/src/backend/drm/impl/Atomic.cpp
+@@ -121,7 +121,7 @@ bool Aquamarine::CDRMAtomicRequest::restateConnectors(SP<SDRMConnector> self) {
+             // head we are restating rather than ours.
+             const auto saved = conn;
+             conn             = c;
+-            planeProps(c->crtc->primary, c->crtc->primary->front, c->crtc->id, {}, c->atomic.colorRange);
++            planeProps(c->crtc->primary, c->crtc->primary->front, c->crtc->id, {}, c->atomic.colorRange, {mode.hdisplay, mode.vdisplay});
+             conn = saved;
+         }
+ 
+@@ -167,7 +167,7 @@ CDRMAtomicRequest::SAsyncResult Aquamarine::CDRMAtomicRequest::submitAsync(int d
+ }
+ 
+ void Aquamarine::CDRMAtomicRequest::planeProps(Hyprutils::Memory::CSharedPointer<SDRMPlane> plane, Hyprutils::Memory::CSharedPointer<CDRMFB> fb, uint32_t crtc,
+-                                               Hyprutils::Math::Vector2D pos, eOutputColorRange colorRange) {
++                                               Hyprutils::Math::Vector2D pos, eOutputColorRange colorRange, Hyprutils::Math::Vector2D crtcSize) {
+ 
+     if (failed)
+         return;
+@@ -188,12 +188,14 @@ void Aquamarine::CDRMAtomicRequest::planeProps(Hyprutils::Memory::CSharedPointer
+                                    plane->props.values.fb_id, plane->props.values.crtc_id)));
+ 
+     // src_ are 16.16 fixed point (lol)
++    const uint32_t dstW = (crtcSize.x > 0) ? (uint32_t)crtcSize.x : (uint32_t)fb->buffer->size.x;
++    const uint32_t dstH = (crtcSize.y > 0) ? (uint32_t)crtcSize.y : (uint32_t)fb->buffer->size.y;
+     add(plane->id, plane->props.values.src_x, 0);
+     add(plane->id, plane->props.values.src_y, 0);
+     add(plane->id, plane->props.values.src_w, ((uint64_t)fb->buffer->size.x) << 16);
+     add(plane->id, plane->props.values.src_h, ((uint64_t)fb->buffer->size.y) << 16);
+-    add(plane->id, plane->props.values.crtc_w, (uint32_t)fb->buffer->size.x);
+-    add(plane->id, plane->props.values.crtc_h, (uint32_t)fb->buffer->size.y);
++    add(plane->id, plane->props.values.crtc_w, dstW);
++    add(plane->id, plane->props.values.crtc_h, dstH);
+     add(plane->id, plane->props.values.fb_id, fb->id);
+     add(plane->id, plane->props.values.crtc_id, crtc);
+ 
+@@ -320,7 +322,8 @@ void Aquamarine::CDRMAtomicRequest::addConnector(Hyprutils::Memory::CSharedPoint
+         if (connector->crtc->props.values.vrr_enabled)
+             add(connector->crtc->id, connector->crtc->props.values.vrr_enabled, (uint64_t)STATE.adaptiveSync);
+ 
+-        planeProps(connector->crtc->primary, data.mainFB, connector->crtc->id, {}, STATE.colorRange);
++        const Hyprutils::Math::Vector2D crtcSize = {data.modeInfo.hdisplay, data.modeInfo.vdisplay};
++        planeProps(connector->crtc->primary, data.mainFB, connector->crtc->id, {}, STATE.colorRange, crtcSize);
+ 
+         if (connector->output->supportsExplicit && (data.committed & COutputState::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE) && STATE.explicitInFence >= 0)
+             add(connector->crtc->primary->id, connector->crtc->primary->props.values.in_fence_fd, STATE.explicitInFence);
+@@ -611,8 +614,9 @@ bool Aquamarine::CDRMAtomicImpl::prepareConnector(Hyprutils::Memory::CSharedPoin
+         if (data.damage.empty())
+             data.atomic.fbDamage = 0;
+         else {
+-            TRACE(connector->backend->backend->log(AQ_LOG_TRACE, std::format("atomic drm: clipping damage to pixel size {}", MODE->pixelSize)));
+-            std::vector<pixman_box32_t> rects = data.damage.copy().intersect(CBox{{}, MODE->pixelSize}).getRects();
++            const auto DAMAGE_EXTENT = data.mainFB ? data.mainFB->buffer->size : MODE->pixelSize;
++            TRACE(connector->backend->backend->log(AQ_LOG_TRACE, std::format("atomic drm: clipping damage to fb size {}", DAMAGE_EXTENT)));
++            std::vector<pixman_box32_t> rects = data.damage.copy().intersect(CBox{{}, DAMAGE_EXTENT}).getRects();
+             if (drmModeCreatePropertyBlob(connector->backend->gpu->fd, rects.data(), sizeof(pixman_box32_t) * rects.size(), &data.atomic.fbDamage)) {
+                 connector->backend->backend->log(AQ_LOG_ERROR, "atomic drm: failed to create a damage blob");
+                 return false;
