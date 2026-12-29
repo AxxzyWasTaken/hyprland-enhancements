@@ -12,7 +12,7 @@ index 735f95d..9d06dfa 100644
  
          void         rollback(SDRMConnectorCommitData& data);
 diff --git i/src/backend/drm/impl/Atomic.cpp w/src/backend/drm/impl/Atomic.cpp
-index e47781b..8049f61 100644
+index e47781b..4049a8f 100644
 --- i/src/backend/drm/impl/Atomic.cpp
 +++ w/src/backend/drm/impl/Atomic.cpp
 @@ -121,7 +121,7 @@ bool Aquamarine::CDRMAtomicRequest::restateConnectors(SP<SDRMConnector> self) {
@@ -63,13 +63,8 @@ index e47781b..8049f61 100644
  
          if (connector->output->supportsExplicit && (data.committed & COutputState::AQ_OUTPUT_STATE_EXPLICIT_IN_FENCE) && STATE.explicitInFence >= 0)
              add(connector->crtc->primary->id, connector->crtc->primary->props.values.in_fence_fd, STATE.explicitInFence);
-@@ -608,12 +614,16 @@ bool Aquamarine::CDRMAtomicImpl::prepareConnector(Hyprutils::Memory::CSharedPoin
-     }
- 
-     if ((data.committed & COutputState::AQ_OUTPUT_STATE_DAMAGE) && connector->crtc->primary->props.values.fb_damage_clips && MODE) {
--        if (data.damage.empty())
-+        const bool primaryScaled = data.mainFB && data.mainFB->buffer && data.mainFB->buffer->size != MODE->pixelSize;
-+        if (data.damage.empty() || primaryScaled)
+@@ -611,9 +617,12 @@ bool Aquamarine::CDRMAtomicImpl::prepareConnector(Hyprutils::Memory::CSharedPoin
+         if (data.damage.empty())
              data.atomic.fbDamage = 0;
          else {
 -            TRACE(connector->backend->backend->log(AQ_LOG_TRACE, std::format("atomic drm: clipping damage to pixel size {}", MODE->pixelSize)));
