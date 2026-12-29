@@ -26,7 +26,7 @@ index 7742d2f..fa78bdd 100644
                      if (!validMapped(w) || w->m_workspace != owner.workspace || w->m_pinned)
                          continue;
 diff --git i/src/config/values/ConfigValues.cpp w/src/config/values/ConfigValues.cpp
-index cc5c713..f05cfe2 100644
+index cc5c713..bdf3008 100644
 --- i/src/config/values/ConfigValues.cpp
 +++ w/src/config/values/ConfigValues.cpp
 @@ -411,6 +411,8 @@ std::vector<SP<IValue>> Values::getConfigValues() {
@@ -34,7 +34,7 @@ index cc5c713..f05cfe2 100644
          MS<Bool>("gestures:scrolling:move_snap_to_grid", "When releasing the scroll move gesture, whether it shoud try to snap to the grid.", true),
          MS<Bool>("gestures:scrolling:move_snap_cursor", "When releasing the scroll move gesture, whether it shoud snap the cursor to the newly focused window.", true),
 +        MS<Bool>("gestures:trackpad_smoothing",
-+                 "smooth trackpad gesture drags with a velocity-adaptive per-vblank exponential filter (disable for instant 1:1 tracking on high-polling trackpads).", true),
++                 "Smooth trackpad gesture drags with a velocity-adaptive per-vblank exponential filter (disable for instant 1:1 tracking on high-polling trackpads).", true),
          /*
           * group:
           */
